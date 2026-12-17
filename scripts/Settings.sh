@@ -190,22 +190,25 @@ echo "✅ mihomo-alpha 已删除"
 # 仅针对 nowifi-ress01 修改默认后台管理地址为 192.168.10.1（不影响 nowifi-znm2 及 U-Boot 的 192.168.1.1）
 if [ "${TARGET:-}" = "ipq60xx-libWrt-nowifi-ress01" ] || [[ "${CONFIG_FILE:-}" == *"nowifi-ress01"* ]]; then
   echo "=== [自定义] 修改 nowifi-ress01 默认 LAN 后台地址为 192.168.10.1 ==="
-  OPENWRT_DIR="."
-  if [ -d "openwrt/package/base-files" ]; then
-    OPENWRT_DIR="openwrt"
-  fi
+  CFG_GEN="package/base-files/files/bin/config_generate"
+  [[ -f "$CFG_GEN" ]] || { echo "错误：未找到 $CFG_GEN" >&2; exit 1; }
+  sed -i -E 's/ipad=\$\{ipaddr:-"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"\}/ipad=${ipaddr:-"192.168.10.1"}/g' "$CFG_GEN"
+  grep -q 'lan) ipad=\${ipaddr:-"192.168.10.1"}' "$CFG_GEN" || {
+    echo "错误：未能修改 $CFG_GEN 中的默认 LAN IP" >&2
+    exit 1
+  }
 
-  CFG_GEN="${OPENWRT_DIR}/package/base-files/files/bin/config_generate"
-  if [ -f "$CFG_GEN" ]; then
-    sed -i -E 's/ipad=\$\{ipaddr:-"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"\}/ipad=${ipaddr:-"192.168.10.1"}/g' "$CFG_GEN"
-  fi
-
-  mkdir -p "${OPENWRT_DIR}/files/etc/uci-defaults"
-  cat <<'EOF' > "${OPENWRT_DIR}/files/etc/uci-defaults/99-custom-lan-ip"
+  # OpenWrt 25.12 使用 CIDR 列表 (list ipaddr '192.168.10.1/24') 且默认不写 netmask；
+  # 若直接 uci set network.lan.ipaddr='192.168.10.1' 会覆盖掉 /24 掩码导致 LAN 无法分配地址和访问后台。
+  mkdir -p files/etc/uci-defaults
+  cat <<'EOF' > files/etc/uci-defaults/99-custom-lan-ip
 #!/bin/sh
-uci set network.lan.ipaddr='192.168.10.1'
+[ "$(uci -q get network.lan)" = "interface" ] || exit 0
+uci -q delete network.lan.ipaddr || true
+uci -q delete network.lan.netmask || true
+uci add_list network.lan.ipaddr='192.168.10.1/24'
 uci commit network
 exit 0
 EOF
-  chmod +x "${OPENWRT_DIR}/files/etc/uci-defaults/99-custom-lan-ip"
+  chmod +x files/etc/uci-defaults/99-custom-lan-ip
 fi
